@@ -1,16 +1,22 @@
-from flask import Flask, jsonify, request
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from database import init_db
 
-app = Flask(__name__)
 
-# Endpoint 1: The root route returning a welcome JSON message
-@app.route('/', methods=['GET'])
-def home():
-    return jsonify({"message": "Welcome to the smallest Python backend possible!"})
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Runs database table creation & seeding on app startup
+    init_db()
+    yield
 
-# Endpoint 2: A status route returning server health info
-@app.route('/status', methods=['GET'])
-def status():
-    return jsonify({"status": "healthy", "version": "1.0.0"})
 
-if __name__ == '__main__':
-    app.run(port=5000)
+app = FastAPI(
+    title="SQLite Task Management API",
+    version="2.0.0",
+    lifespan=lifespan
+)
+
+
+@app.get("/")
+def read_root():
+    return {"message": "API is running and database initialized!"}
