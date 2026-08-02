@@ -22,33 +22,32 @@ app = FastAPI(
 )
 
 
-# --- Pydantic Data Schema ---
+# --- Pydantic Data Schemas ---
+class TaskCreate(BaseModel):
+    title: str
+    done: Optional[bool] = False
+
+
 class TaskResponse(BaseModel):
     id: int
     title: str
     done: bool
 
 
-# --- Read Endpoints ---
+# --- Read Endpoints (from Stage 1) ---
 
 @app.get("/tasks", response_model=List[TaskResponse], status_code=status.HTTP_200_OK)
 def get_all_tasks(
     search: Optional[str] = Query(None, description="Search term for title"),
     done: Optional[bool] = Query(None, description="Filter by completion status")
 ):
-    """
-    Stage 1: Fetch all tasks from SQLite.
-    Includes stretch features: optional searching & filtering directly in SQL.
-    """
     query = "SELECT id, title, done FROM tasks WHERE 1=1"
     params = []
 
-    # Stretch Goal: Filter in database using LIKE
     if search:
         query += " AND title LIKE ?"
         params.append(f"%{search}%")
 
-    # Stretch Goal: Filter by completed status
     if done is not None:
         query += " AND done = ?"
         params.append(1 if done else 0)
@@ -65,12 +64,8 @@ def get_all_tasks(
 
 @app.get("/tasks/{task_id}", response_model=TaskResponse, status_code=status.HTTP_200_OK)
 def get_single_task(task_id: int):
-    """
-    Stage 1: Fetch a single task by ID using a parameterized query (?).
-    """
     with get_db_connection() as conn:
         cursor = conn.cursor()
-        # Parameterized query with ? prevents SQL Injection
         cursor.execute("SELECT id, title, done FROM tasks WHERE id = ?", (task_id,))
         row = cursor.fetchone()
 
@@ -81,3 +76,39 @@ def get_single_task(task_id: int):
         )
 
     return format_task(row)
+
+
+# --- Stage 2: Create Endpoint ---
+
+@app.post("/tasks", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
+def create_task(task: TaskCreate):
+    """
+    Stage 2: Inserts a new task into SQLite.
+    Validates input and lets the database automatically generate the primary key ID.
+    """
+    # Validation: Empty or whitespace-only titles return 400
+    if not task.title or task.title.strip() == "":
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={"error": "Title is required and cannot be empty"}
+        )
+
+    title_clean = task.title.strip()
+    done_val = 1 if task.done else 0
+
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        # Parameterized insert statement
+        cursor.execute(
+            "INSERT INTO tasks (title, done) VALUES (?, ?)",
+            (title_clean, done_val)
+        )
+        conn.commit()
+        # Retrieve the auto-generated primary key ID assigned by SQLite
+        new_id = cursor.lastrowid
+
+    return {
+        "id": new_id,
+        "title": title_clean,
+        "done": bool(done_val)
+    }
